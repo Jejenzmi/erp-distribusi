@@ -1,0 +1,12 @@
+const fs=require('fs');const L=m=>fs.appendFileSync('/tmp/probe.txt',m+'\n');
+fs.writeFileSync('/tmp/probe.txt','');
+L('0 dotenv');require('dotenv/config');
+L('1 express');require('express');
+L('2 bcryptjs');require('bcryptjs');
+L('3 config/database');require('./dist/config/database');
+L('4 utils/jwt');require('./dist/utils/jwt');
+L('5 utils/helpers');require('./dist/utils/helpers');
+L('6 middleware/auth');require('./dist/middleware/auth');
+L('7 utils/logger');require('./dist/utils/logger');
+L('8 authController');require('./dist/controllers/authController');
+L('9 DONE');

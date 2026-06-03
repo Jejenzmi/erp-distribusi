@@ -1,0 +1,1863 @@
+// ============================================================
+// ERP DISTRIBUTION SYSTEM - PRISMA SCHEMA
+// Author  : Zen Multimedia Indonesia
+// Version : 1.0.0
+// Database: PostgreSQL
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUM DEFINITIONS
+// ============================================================
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum UserType {
+  INTERNAL     // Staff internal
+  VENDOR       // Vendor/Supplier
+  CUSTOMER     // Pelanggan B2B
+}
+
+enum BranchType {
+  HOLDING      // Kantor Pusat
+  BRANCH       // Cabang
+  WAREHOUSE    // Gudang Mandiri
+}
+
+enum MovementType {
+  RECEIPT         // Penerimaan barang
+  ISSUE           // Pengeluaran barang
+  TRANSFER_OUT    // Transfer keluar
+  TRANSFER_IN     // Transfer masuk
+  ADJUSTMENT_ADD  // Penyesuaian tambah
+  ADJUSTMENT_SUB  // Penyesuaian kurang
+  RETURN_IN       // Retur masuk
+  RETURN_OUT      // Retur keluar
+  OPNAME          // Stock opname
+}
+
+enum StockStatus {
+  AVAILABLE       // Tersedia
+  RESERVED        // Terreservasi (belum diambil)
+  QUARANTINE      // Karantina / QC
+  DAMAGED         // Rusak
+  EXPIRED         // Kedaluwarsa
+  IN_TRANSIT      // Dalam perjalanan
+  BLOCKED         // Diblokir (recall)
+}
+
+enum UoMType {
+  PIECE           // Satuan terkecil
+  PACK
+  BOX
+  CARTON
+  PALLET
+  LITER
+  KG
+  GRAM
+  METER
+  CUSTOM
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  PHASE_OUT       // Akan dihentikan
+  DISCONTINUED    // Sudah dihentikan
+}
+
+enum POStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  SENT            // Dikirim ke vendor
+  PARTIAL         // Sebagian diterima
+  COMPLETED
+  CANCELLED
+}
+
+enum PRStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CONVERTED_TO_PO
+}
+
+enum SOStatus {
+  DRAFT
+  CONFIRMED
+  PROCESSING
+  PARTIAL_DELIVERY
+  DELIVERED
+  INVOICED
+  COMPLETED
+  CANCELLED
+}
+
+enum DOStatus {
+  DRAFT
+  ASSIGNED         // Sudah diassign ke driver
+  IN_TRANSIT
+  PARTIAL_DELIVERED
+  DELIVERED
+  FAILED
+  RETURNED
+}
+
+enum TripStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TransferStatus {
+  DRAFT
+  APPROVED
+  IN_TRANSIT
+  RECEIVED
+  COMPLETED
+  CANCELLED
+}
+
+enum QCStatus {
+  PENDING
+  PASSED
+  FAILED
+  PARTIALLY_PASSED
+}
+
+enum QCDisposition {
+  RESALABLE       // Bisa dijual kembali
+  REFURBISH       // Perlu perbaikan
+  SCRAP           // Dihapuskan
+  RETURN_TO_VENDOR
+}
+
+enum ReturnStatus {
+  DRAFT
+  APPROVED
+  RECEIVED
+  QC_DONE
+  COMPLETED
+  REJECTED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIAL_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentType {
+  CASH
+  TRANSFER
+  CHEQUE
+  CREDIT_NOTE
+  GIRO
+}
+
+enum JournalType {
+  PURCHASE
+  SALE
+  PAYMENT
+  RECEIPT
+  TRANSFER
+  ADJUSTMENT
+  OPENING
+  CLOSING
+  INTERCOMPANY
+}
+
+enum AssetStatus {
+  ACTIVE
+  UNDER_MAINTENANCE
+  DISPOSED
+  INACTIVE
+}
+
+enum MaintenanceType {
+  PREVENTIVE
+  CORRECTIVE
+  INSPECTION
+}
+
+enum MaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PromotionType {
+  BUY_X_GET_Y
+  DISCOUNT_PERCENTAGE
+  DISCOUNT_AMOUNT
+  BUNDLE_DISCOUNT
+  TIERED_DISCOUNT    // Diskon bertingkat berdasarkan qty
+  FREE_PRODUCT
+}
+
+enum CreditStatus {
+  NORMAL
+  WARNING          // Mendekati limit
+  OVER_LIMIT
+  BLOCKED
+}
+
+enum RecallStatus {
+  ACTIVE
+  RESOLVED
+  CLOSED
+}
+
+enum ForecastMethod {
+  MOVING_AVERAGE
+  EXPONENTIAL_SMOOTHING
+  SEASONAL_DECOMPOSITION
+  LINEAR_REGRESSION
+}
+
+// ============================================================
+// PILAR 0: USER, AUTH & MASTER DATA
+// ============================================================
+
+model Company {
+  id            String     @id @default(cuid())
+  code          String     @unique  // e.g. "HQ", "CGK", "BDG"
+  name          String
+  type          BranchType @default(BRANCH)
+  parentId      String?
+  parent        Company?   @relation("CompanyHierarchy", fields: [parentId], references: [id])
+  children      Company[]  @relation("CompanyHierarchy")
+  address       String?
+  city          String?
+  province      String?
+  phone         String?
+  email         String?
+  taxId         String?    // NPWP
+  logoUrl       String?
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  warehouses          Warehouse[]
+  users               User[]
+  stockTransferFrom   StockTransfer[] @relation("TransferFrom")
+  stockTransferTo     StockTransfer[] @relation("TransferTo")
+  salesOrders         SalesOrder[]
+  purchaseOrders      PurchaseOrder[]
+  purchaseReqs        PurchaseRequisition[]
+  reorderPoints       ReorderPoint[]
+  cycleCountings      CycleCounting[]
+  trips               Trip[]
+  deliveryOrders      DeliveryOrder[]
+  inventoryAdjustments InventoryAdjustment[]
+  jouranlEntries      JournalEntry[]
+  invoices            Invoice[]
+  assets              Asset[]
+  customerCredits     CustomerCredit[]
+  demandForecasts     DemandForecast[]
+  pricingMatrices     PricingMatrix[]
+  promotions          Promotion[]
+
+  @@map("companies")
+}
+
+model User {
+  id            String     @id @default(cuid())
+  companyId     String
+  company       Company    @relation(fields: [companyId], references: [id])
+  roleId        String
+  role          Role       @relation(fields: [roleId], references: [id])
+  username      String     @unique
+  email         String     @unique
+  passwordHash  String
+  fullName      String
+  phone         String?
+  avatarUrl     String?
+  status        UserStatus @default(ACTIVE)
+  userType      UserType   @default(INTERNAL)
+  lastLoginAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  // Relations
+  stockMovements        StockMovement[]
+  approvedPRs           PurchaseRequisition[] @relation("PRApprover")
+  createdPRs            PurchaseRequisition[] @relation("PRCreator")
+  approvedPOs           PurchaseOrder[]       @relation("POApprover")
+  createdPOs            PurchaseOrder[]       @relation("POCreator")
+  createdSOs            SalesOrder[]          @relation("SOCreator")
+  approvedTransfers     StockTransfer[]       @relation("TransferApprover")
+  createdTransfers      StockTransfer[]       @relation("TransferCreator")
+  journalEntries        JournalEntry[]
+  returnOrders          ReturnOrder[]
+  cycleCountings        CycleCounting[]
+  inventoryAdjustments  InventoryAdjustment[]
+  auditLogs             AuditLog[]
+  supplierPortalUser    SupplierPortalUser?
+  customerPortalUser    CustomerPortalUser?
+
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(false)  // Role sistem tidak bisa dihapus
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  module      String   // e.g. "inventory", "sales"
+  action      String   // e.g. "read", "create", "update", "delete", "approve"
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+
+  @@unique([module, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now())
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// ============================================================
+// MASTER DATA: PRODUCT & SKU
+// ============================================================
+
+model ProductFamily {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  name        String
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  categories  ProductCategory[]
+
+  @@map("product_families")
+}
+
+model ProductCategory {
+  id          String        @id @default(cuid())
+  familyId    String
+  family      ProductFamily @relation(fields: [familyId], references: [id])
+  code        String        @unique
+  name        String
+  description String?
+  parentId    String?
+  parent      ProductCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children    ProductCategory[] @relation("CategoryTree")
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  products    Product[]
+
+  @@map("product_categories")
+}
+
+model Brand {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String?
+  logoUrl     String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products    Product[]
+
+  @@map("brands")
+}
+
+model UnitOfMeasure {
+  id           String  @id @default(cuid())
+  code         String  @unique  // e.g. "PCS", "DUS", "PALLET"
+  name         String
+  type         UoMType @default(PIECE)
+  isBaseUnit   Boolean @default(false)
+
+  productUoMs    ProductUoM[]  @relation("UoMRelation")
+  baseProducts   ProductUoM[]  @relation("BaseUoMRelation")
+
+  @@map("units_of_measure")
+}
+
+model Product {
+  id                  String          @id @default(cuid())
+  categoryId          String
+  category            ProductCategory @relation(fields: [categoryId], references: [id])
+  brandId             String?
+  brand               Brand?          @relation(fields: [brandId], references: [id])
+  code                String          @unique   // SKU Code
+  barcode             String?         @unique
+  name                String
+  description         String?
+  status              ProductStatus   @default(ACTIVE)
+  baseUoMId           String          // Satuan terkecil
+  imageUrl            String?
+  weight              Float?          // Berat dalam gram
+  volume              Float?          // Volume dalam cm3
+  length              Float?
+  width               Float?
+  height              Float?
+  shelfLife           Int?            // Masa simpan dalam hari
+  isBatchTracked      Boolean         @default(false)
+  isSerialTracked     Boolean         @default(false)
+  isExpiryTracked     Boolean         @default(false)
+  minStockAlert       Float           @default(0)
+  taxRate             Float           @default(0.11)  // PPN 11%
+  standardCost        Float           @default(0)
+  listPrice           Float           @default(0)
+  discontinuedAt      DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  // Relations
+  uomConversions     ProductUoM[]
+  stockLevels        Stock[]
+  stockMovements     StockMovement[]
+  batches            Batch[]
+  serialNumbers      SerialNumber[]
+  expiryAlerts       ExpiryAlert[]
+  recallItems        RecallItem[]
+  poItems            PurchaseOrderItem[]
+  prItems            PurchaseRequisitionItem[]
+  soItems            SalesOrderItem[]
+  doItems            DeliveryOrderItem[]
+  returnItems        ReturnOrderItem[]
+  putawayRules       PutawayRule[]
+  reorderPoints      ReorderPoint[]
+  cycleCountItems    CycleCountItem[]
+  stockTransferItems StockTransferItem[]
+  pricingMatrixItems PricingMatrixItem[]
+  promotionItems     PromotionItem[]
+  demandForecasts    DemandForecast[]
+  plcRecords         ProductLifecycle[]
+  landedCostItems    LandedCostItem[]
+  asnItems           ASNItem[]
+  contractItems      ContractPricingItem[]
+  inventoryAdjItems  InventoryAdjustmentItem[]
+
+  @@index([code])
+  @@index([barcode])
+  @@index([name])
+  @@index([status])
+  @@map("products")
+}
+
+model ProductUoM {
+  id            String        @id @default(cuid())
+  productId     String
+  product       Product       @relation(fields: [productId], references: [id])
+  uomId         String
+  uom           UnitOfMeasure @relation("UoMRelation", fields: [uomId], references: [id])
+  baseUomId     String
+  baseUom       UnitOfMeasure @relation("BaseUoMRelation", fields: [baseUomId], references: [id])
+  conversionFactor Float      // 1 PALLET = 40 CARTON → factor: 40
+  barcode       String?
+  isActive      Boolean       @default(true)
+
+  @@unique([productId, uomId])
+  @@map("product_uom")
+}
+
+// ============================================================
+// PILAR 1A: INVENTORY & WMS
+// ============================================================
+
+model Warehouse {
+  id          String     @id @default(cuid())
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id])
+  code        String     @unique
+  name        String
+  address     String?
+  city        String?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  zones       WarehouseZone[]
+  stocks      Stock[]
+  putawayRules PutawayRule[]
+  cycleCountings CycleCounting[]
+  fromTransfers StockTransfer[] @relation("WHTransferFrom")
+  toTransfers   StockTransfer[] @relation("WHTransferTo")
+
+  @@map("warehouses")
+}
+
+model WarehouseZone {
+  id          String    @id @default(cuid())
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  code        String
+  name        String    // e.g. "Zona A - Dry Storage"
+  description String?
+  temperature Float?    // Suhu rata-rata (untuk farmasi)
+  isActive    Boolean   @default(true)
+
+  racks       Rack[]
+  stocks      Stock[]
+
+  @@unique([warehouseId, code])
+  @@map("warehouse_zones")
+}
+
+model Rack {
+  id       String        @id @default(cuid())
+  zoneId   String
+  zone     WarehouseZone @relation(fields: [zoneId], references: [id])
+  code     String
+  name     String
+  row      String?       // Baris rak (A, B, C)
+  level    String?       // Level rak (1, 2, 3)
+  isActive Boolean       @default(true)
+
+  bins     Bin[]
+
+  @@unique([zoneId, code])
+  @@map("racks")
+}
+
+model Bin {
+  id        String  @id @default(cuid())
+  rackId    String
+  rack      Rack    @relation(fields: [rackId], references: [id])
+  code      String
+  capacity  Float?  // Kapasitas dalam unit terkecil
+  isActive  Boolean @default(true)
+
+  stocks    Stock[]
+
+  @@unique([rackId, code])
+  @@map("bins")
+}
+
+model Stock {
+  id            String        @id @default(cuid())
+  warehouseId   String
+  warehouse     Warehouse     @relation(fields: [warehouseId], references: [id])
+  zoneId        String?
+  zone          WarehouseZone? @relation(fields: [zoneId], references: [id])
+  binId         String?
+  bin           Bin?          @relation(fields: [binId], references: [id])
+  productId     String
+  product       Product       @relation(fields: [productId], references: [id])
+  batchId       String?
+  batch         Batch?        @relation(fields: [batchId], references: [id])
+  quantity      Float         @default(0)
+  reservedQty   Float         @default(0)
+  status        StockStatus   @default(AVAILABLE)
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([warehouseId, binId, productId, batchId, status])
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([status])
+  @@map("stocks")
+}
+
+model StockMovement {
+  id            String       @id @default(cuid())
+  productId     String
+  product       Product      @relation(fields: [productId], references: [id])
+  warehouseId   String
+  batchId       String?
+  batch         Batch?       @relation(fields: [batchId], references: [id])
+  movementType  MovementType
+  quantity      Float
+  uomId         String
+  unitCost      Float?
+  referenceType String?      // "PO", "SO", "TRANSFER", "ADJUSTMENT"
+  referenceId   String?
+  referenceNo   String?
+  notes         String?
+  createdById   String
+  createdBy     User         @relation(fields: [createdById], references: [id])
+  createdAt     DateTime     @default(now())
+
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([movementType])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+model Batch {
+  id                String    @id @default(cuid())
+  productId         String
+  product           Product   @relation(fields: [productId], references: [id])
+  batchNumber       String
+  productionDate    DateTime?
+  expiryDate        DateTime?
+  supplierId        String?
+  supplier          Vendor?   @relation(fields: [supplierId], references: [id])
+  quantity          Float     @default(0)
+  notes             String?
+  createdAt         DateTime  @default(now())
+
+  stocks            Stock[]
+  stockMovements    StockMovement[]
+  expiryAlerts      ExpiryAlert[]
+  recallItems       RecallItem[]
+  cycleCountItems   CycleCountItem[]
+  serialNumbers     SerialNumber[]
+  grItems           GoodsReceiptItem[]
+  doItems           DeliveryOrderItem[]
+  returnItems       ReturnOrderItem[]
+
+  @@unique([productId, batchNumber])
+  @@index([expiryDate])
+  @@map("batches")
+}
+
+model SerialNumber {
+  id            String    @id @default(cuid())
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id])
+  batchId       String?
+  batch         Batch?    @relation(fields: [batchId], references: [id])
+  serialNo      String    @unique
+  status        StockStatus @default(AVAILABLE)
+  warehouseId   String?
+  soldToId      String?   // Customer ID
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([serialNo])
+  @@map("serial_numbers")
+}
+
+model ExpiryAlert {
+  id            String    @id @default(cuid())
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id])
+  batchId       String
+  batch         Batch     @relation(fields: [batchId], references: [id])
+  warehouseId   String
+  expiryDate    DateTime
+  quantity      Float
+  daysToExpiry  Int       // Jumlah hari sebelum exp saat alert dibuat
+  alertLevel    String    // "CRITICAL" (< 30 hari), "WARNING" (< 90 hari), "INFO" (< 180 hari)
+  isResolved    Boolean   @default(false)
+  resolvedAt    DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  @@index([expiryDate])
+  @@index([isResolved])
+  @@map("expiry_alerts")
+}
+
+model RecallOrder {
+  id             String       @id @default(cuid())
+  recallNo       String       @unique
+  title          String
+  reason         String
+  status         RecallStatus @default(ACTIVE)
+  initiatedAt    DateTime     @default(now())
+  resolvedAt     DateTime?
+  notes          String?
+
+  items          RecallItem[]
+
+  @@map("recall_orders")
+}
+
+model RecallItem {
+  id             String      @id @default(cuid())
+  recallOrderId  String
+  recallOrder    RecallOrder @relation(fields: [recallOrderId], references: [id])
+  productId      String
+  product        Product     @relation(fields: [productId], references: [id])
+  batchId        String?
+  batch          Batch?      @relation(fields: [batchId], references: [id])
+  warehouseId    String?
+  customerId     String?
+  affectedQty    Float?
+  recoveredQty   Float?
+  isBlocked      Boolean     @default(true)
+  notes          String?
+
+  @@map("recall_items")
+}
+
+// Putaway Rules - Aturan penempatan barang otomatis
+model PutawayRule {
+  id          String    @id @default(cuid())
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  productId   String?
+  product     Product?  @relation(fields: [productId], references: [id])
+  categoryId  String?   // Bisa berdasarkan kategori
+  zoneId      String
+  priority    Int       @default(1)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@map("putaway_rules")
+}
+
+// Cycle Counting - Stock Opname Parsial
+model CycleCounting {
+  id            String    @id @default(cuid())
+  companyId     String
+  company       Company   @relation(fields: [companyId], references: [id])
+  warehouseId   String
+  warehouse     Warehouse @relation(fields: [warehouseId], references: [id])
+  countingNo    String    @unique
+  countingDate  DateTime  @default(now())
+  abcClass      String?   // A, B, C
+  status        String    @default("DRAFT") // DRAFT, IN_PROGRESS, COMPLETED
+  countedById   String
+  countedBy     User      @relation(fields: [countedById], references: [id])
+  approvedAt    DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  items         CycleCountItem[]
+
+  @@map("cycle_countings")
+}
+
+model CycleCountItem {
+  id             String        @id @default(cuid())
+  cycleCountId   String
+  cycleCounting  CycleCounting @relation(fields: [cycleCountId], references: [id])
+  productId      String
+  product        Product       @relation(fields: [productId], references: [id])
+  batchId        String?
+  batch          Batch?        @relation(fields: [batchId], references: [id])
+  binId          String?
+  systemQty      Float         // Qty di sistem
+  countedQty     Float?        // Qty hasil hitungan fisik
+  variance       Float?        // countedQty - systemQty
+  isRecounted    Boolean       @default(false)
+  notes          String?
+
+  @@map("cycle_count_items")
+}
+
+// Inventory Adjustment - Penyesuaian stok manual
+model InventoryAdjustment {
+  id              String    @id @default(cuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id])
+  adjustmentNo    String    @unique
+  warehouseId     String
+  reason          String
+  status          String    @default("DRAFT")
+  approvedAt      DateTime?
+  createdById     String
+  createdBy       User      @relation(fields: [createdById], references: [id])
+  createdAt       DateTime  @default(now())
+
+  items           InventoryAdjustmentItem[]
+
+  @@map("inventory_adjustments")
+}
+
+model InventoryAdjustmentItem {
+  id               String              @id @default(cuid())
+  adjustmentId     String
+  adjustment       InventoryAdjustment @relation(fields: [adjustmentId], references: [id])
+  productId        String
+  product          Product             @relation(fields: [productId], references: [id])
+  binId            String?
+  adjustmentQty    Float               // Positif = tambah, negatif = kurang
+  reason           String?
+
+  @@map("inventory_adjustment_items")
+}
+
+// ============================================================
+// PILAR 1B: LOGISTICS & FLEET
+// ============================================================
+
+model Vehicle {
+  id              String    @id @default(cuid())
+  companyId       String
+  plateNumber     String    @unique
+  type            String    // TRUCK, VAN, MOTOR
+  brand           String?
+  model           String?
+  maxWeightKg     Float?
+  maxVolumeM3     Float?
+  isActive        Boolean   @default(true)
+  currentDriverId String?
+  notes           String?
+  createdAt       DateTime  @default(now())
+
+  trips           Trip[]
+  maintenanceSchedules MaintenanceSchedule[]
+
+  @@map("vehicles")
+}
+
+model Driver {
+  id            String   @id @default(cuid())
+  companyId     String
+  employeeNo    String   @unique
+  fullName      String
+  phone         String
+  licenseNo     String?
+  licenseExpiry DateTime?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  trips         Trip[]
+
+  @@map("drivers")
+}
+
+model Trip {
+  id              String     @id @default(cuid())
+  companyId       String
+  company         Company    @relation(fields: [companyId], references: [id])
+  tripNo          String     @unique
+  vehicleId       String
+  vehicle         Vehicle    @relation(fields: [vehicleId], references: [id])
+  driverId        String
+  driver          Driver     @relation(fields: [driverId], references: [id])
+  plannedDate     DateTime
+  actualStartTime DateTime?
+  actualEndTime   DateTime?
+  status          TripStatus @default(PLANNED)
+  totalWeightKg   Float?
+  totalVolumeM3   Float?
+  distanceKm      Float?
+  notes           String?
+  createdAt       DateTime   @default(now())
+
+  deliveryOrders  DeliveryOrder[]
+
+  @@map("trips")
+}
+
+model DeliveryOrder {
+  id              String      @id @default(cuid())
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id])
+  tripId          String?
+  trip            Trip?       @relation(fields: [tripId], references: [id])
+  salesOrderId    String?
+  salesOrder      SalesOrder? @relation(fields: [salesOrderId], references: [id])
+  doNo            String      @unique
+  customerId      String
+  customer        Customer    @relation(fields: [customerId], references: [id])
+  deliveryAddress String
+  scheduledDate   DateTime
+  actualDate      DateTime?
+  status          DOStatus    @default(DRAFT)
+  totalWeightKg   Float?
+  totalVolumeM3   Float?
+  notes           String?
+  createdAt       DateTime    @default(now())
+
+  items           DeliveryOrderItem[]
+  pod             ProofOfDelivery?
+
+  @@map("delivery_orders")
+}
+
+model DeliveryOrderItem {
+  id              String        @id @default(cuid())
+  doId            String
+  deliveryOrder   DeliveryOrder @relation(fields: [doId], references: [id])
+  soItemId        String?
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id])
+  batchId         String?
+  batch           Batch?        @relation(fields: [batchId], references: [id])
+  quantity        Float
+  deliveredQty    Float         @default(0)
+  uomId           String
+
+  @@map("delivery_order_items")
+}
+
+model ProofOfDelivery {
+  id              String        @id @default(cuid())
+  doId            String        @unique
+  deliveryOrder   DeliveryOrder @relation(fields: [doId], references: [id])
+  receiverName    String
+  receiverTitle   String?
+  signatureUrl    String?
+  photoUrl        String?
+  gpsLat          Float?
+  gpsLng          Float?
+  receivedAt      DateTime      @default(now())
+  notes           String?
+
+  @@map("proof_of_deliveries")
+}
+
+// Inter-Branch Stock Transfer
+model StockTransfer {
+  id              String         @id @default(cuid())
+  transferNo      String         @unique
+  fromCompanyId   String
+  fromCompany     Company        @relation("TransferFrom", fields: [fromCompanyId], references: [id])
+  toCompanyId     String
+  toCompany       Company        @relation("TransferTo", fields: [toCompanyId], references: [id])
+  fromWarehouseId String
+  fromWarehouse   Warehouse      @relation("WHTransferFrom", fields: [fromWarehouseId], references: [id])
+  toWarehouseId   String
+  toWarehouse     Warehouse      @relation("WHTransferTo", fields: [toWarehouseId], references: [id])
+  status          TransferStatus @default(DRAFT)
+  reason          String?
+  requestDate     DateTime       @default(now())
+  approvedAt      DateTime?
+  shippedAt       DateTime?
+  receivedAt      DateTime?
+  createdById     String
+  createdBy       User           @relation("TransferCreator", fields: [createdById], references: [id])
+  approvedById    String?
+  approvedBy      User?          @relation("TransferApprover", fields: [approvedById], references: [id])
+  notes           String?
+  createdAt       DateTime       @default(now())
+
+  items           StockTransferItem[]
+
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id            String        @id @default(cuid())
+  transferId    String
+  transfer      StockTransfer @relation(fields: [transferId], references: [id])
+  productId     String
+  product       Product       @relation(fields: [productId], references: [id])
+  batchId       String?
+  requestQty    Float
+  sentQty       Float?
+  receivedQty   Float?
+  uomId         String
+  notes         String?
+
+  @@map("stock_transfer_items")
+}
+
+// ============================================================
+// PILAR 2A: VENDOR & PROCUREMENT
+// ============================================================
+
+model Vendor {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  contactPerson   String?
+  email           String?
+  phone           String?
+  address         String?
+  city            String?
+  taxId           String?
+  bankName        String?
+  bankAccount     String?
+  paymentTermDays Int      @default(30)
+  isActive        Boolean  @default(true)
+  rating          Float?   // 1-5
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  batches              Batch[]
+  purchaseOrders       PurchaseOrder[]
+  purchaseReqs         PurchaseRequisition[]
+  asnHeaders           AdvancedShippingNotice[]
+  vmiConfigs           VMIConfig[]
+  supplierPortalUser   SupplierPortalUser?
+  goodsReceipts        GoodsReceipt[]
+
+  @@map("vendors")
+}
+
+model ReorderPoint {
+  id              String   @id @default(cuid())
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id])
+  productId       String
+  product         Product  @relation(fields: [productId], references: [id])
+  warehouseId     String
+  minStock        Float    // Minimum stok (ROP)
+  reorderQty      Float    // Qty yang akan direorder
+  maxStock        Float?   // Maximum stok (untuk VMI)
+  safetyStock     Float    @default(0)
+  leadTimeDays    Int      @default(7)
+  isActive        Boolean  @default(true)
+  lastTriggeredAt DateTime?
+  updatedAt       DateTime @updatedAt
+
+  @@unique([companyId, productId, warehouseId])
+  @@map("reorder_points")
+}
+
+model PurchaseRequisition {
+  id              String    @id @default(cuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id])
+  prNo            String    @unique
+  vendorId        String?
+  vendor          Vendor?   @relation(fields: [vendorId], references: [id])
+  status          PRStatus  @default(DRAFT)
+  requestDate     DateTime  @default(now())
+  requiredDate    DateTime?
+  totalAmount     Float     @default(0)
+  createdById     String
+  createdBy       User      @relation("PRCreator", fields: [createdById], references: [id])
+  approvedById    String?
+  approvedBy      User?     @relation("PRApprover", fields: [approvedById], references: [id])
+  approvedAt      DateTime?
+  notes           String?
+  isAutoGenerated Boolean   @default(false)  // Dari ROP otomatis
+  createdAt       DateTime  @default(now())
+
+  items           PurchaseRequisitionItem[]
+  purchaseOrders  PurchaseOrder[]
+
+  @@map("purchase_requisitions")
+}
+
+model PurchaseRequisitionItem {
+  id             String              @id @default(cuid())
+  prId           String
+  pr             PurchaseRequisition @relation(fields: [prId], references: [id])
+  productId      String
+  product        Product             @relation(fields: [productId], references: [id])
+  quantity       Float
+  uomId          String
+  estimatedPrice Float?
+  warehouseId    String
+  notes          String?
+
+  @@map("purchase_requisition_items")
+}
+
+model PurchaseOrder {
+  id              String     @id @default(cuid())
+  companyId       String
+  company         Company    @relation(fields: [companyId], references: [id])
+  prId            String?
+  pr              PurchaseRequisition? @relation(fields: [prId], references: [id])
+  vendorId        String
+  vendor          Vendor     @relation(fields: [vendorId], references: [id])
+  poNo            String     @unique
+  status          POStatus   @default(DRAFT)
+  orderDate       DateTime   @default(now())
+  expectedDate    DateTime?
+  currency        String     @default("IDR")
+  subtotal        Float      @default(0)
+  discountAmount  Float      @default(0)
+  taxAmount       Float      @default(0)
+  shippingCost    Float      @default(0)
+  totalAmount     Float      @default(0)
+  paymentTermDays Int        @default(30)
+  shippingAddress String?
+  notes           String?
+  createdById     String
+  createdBy       User       @relation("POCreator", fields: [createdById], references: [id])
+  approvedById    String?
+  approvedBy      User?      @relation("POApprover", fields: [approvedById], references: [id])
+  approvedAt      DateTime?
+  sentAt          DateTime?
+  createdAt       DateTime   @default(now())
+
+  items           PurchaseOrderItem[]
+  goodsReceipts   GoodsReceipt[]
+  landedCosts     LandedCost[]
+  asnHeaders      AdvancedShippingNotice[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(cuid())
+  poId            String
+  po              PurchaseOrder @relation(fields: [poId], references: [id])
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id])
+  quantity        Float
+  uomId           String
+  unitPrice       Float
+  discountPct     Float         @default(0)
+  taxPct          Float         @default(11)
+  lineTotal       Float
+  receivedQty     Float         @default(0)
+  notes           String?
+
+  grItems         GoodsReceiptItem[]
+
+  @@map("purchase_order_items")
+}
+
+model GoodsReceipt {
+  id              String        @id @default(cuid())
+  poId            String
+  po              PurchaseOrder @relation(fields: [poId], references: [id])
+  vendorId        String
+  vendor          Vendor        @relation(fields: [vendorId], references: [id])
+  grNo            String        @unique
+  receiptDate     DateTime      @default(now())
+  warehouseId     String
+  status          QCStatus      @default(PENDING)
+  vehicleNo       String?
+  driverName      String?
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  items           GoodsReceiptItem[]
+
+  @@map("goods_receipts")
+}
+
+model GoodsReceiptItem {
+  id              String          @id @default(cuid())
+  grId            String
+  gr              GoodsReceipt    @relation(fields: [grId], references: [id])
+  poItemId        String
+  poItem          PurchaseOrderItem @relation(fields: [poItemId], references: [id])
+  productId       String
+  batchId         String?
+  batch           Batch?          @relation(fields: [batchId], references: [id])
+  quantity        Float
+  uomId           String
+  unitCost        Float?
+  qcStatus        QCStatus        @default(PENDING)
+  expiryDate      DateTime?
+  notes           String?
+
+  @@map("goods_receipt_items")
+}
+
+// Landed Cost - HPP sesungguhnya
+model LandedCost {
+  id              String        @id @default(cuid())
+  poId            String
+  po              PurchaseOrder @relation(fields: [poId], references: [id])
+  description     String        // e.g. "Biaya Kargo", "Bea Masuk"
+  amount          Float
+  allocationMethod String       @default("BY_VALUE") // BY_VALUE, BY_QTY, BY_WEIGHT
+
+  items           LandedCostItem[]
+
+  @@map("landed_costs")
+}
+
+model LandedCostItem {
+  id              String     @id @default(cuid())
+  landedCostId    String
+  landedCost      LandedCost @relation(fields: [landedCostId], references: [id])
+  productId       String
+  product         Product    @relation(fields: [productId], references: [id])
+  allocatedCost   Float
+  updatedCost     Float      // HPP baru setelah landed cost
+
+  @@map("landed_cost_items")
+}
+
+// ============================================================
+// PILAR 2B: CUSTOMER & SALES
+// ============================================================
+
+model Customer {
+  id              String       @id @default(cuid())
+  code            String       @unique
+  name            String
+  type            String       @default("RETAIL") // RETAIL, WHOLESALE, AGENT, DISTRIBUTOR
+  contactPerson   String?
+  email           String?
+  phone           String?
+  address         String?
+  city            String?
+  province        String?
+  taxId           String?
+  salesmanId      String?
+  creditLimit     Float        @default(0)
+  paymentTermDays Int          @default(14)
+  priceGroupId    String?      // Grup harga
+  isActive        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  salesOrders         SalesOrder[]
+  deliveryOrders      DeliveryOrder[]
+  invoices            Invoice[]
+  creditAccount       CustomerCredit?
+  customerPortalUser  CustomerPortalUser?
+  contractPricings    ContractPricing[]
+  loyaltyAccounts     LoyaltyAccount[]
+  returnOrders        ReturnOrder[]
+
+  @@index([name])
+  @@map("customers")
+}
+
+model CustomerCredit {
+  id              String       @id @default(cuid())
+  customerId      String       @unique
+  customer        Customer     @relation(fields: [customerId], references: [id])
+  companyId       String
+  company         Company      @relation(fields: [companyId], references: [id])
+  creditLimit     Float
+  usedCredit      Float        @default(0)
+  availableCredit Float        @default(0)
+  status          CreditStatus @default(NORMAL)
+  lastUpdated     DateTime     @updatedAt
+
+  @@map("customer_credits")
+}
+
+// Pricing Matrix - Harga per cabang/pelanggan
+model PricingMatrix {
+  id              String    @id @default(cuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id])
+  name            String
+  customerType    String?   // RETAIL, WHOLESALE, AGENT - null berarti berlaku semua
+  customerId      String?   // Null = berlaku untuk tipe pelanggan
+  validFrom       DateTime
+  validTo         DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+
+  items           PricingMatrixItem[]
+
+  @@map("pricing_matrices")
+}
+
+model PricingMatrixItem {
+  id              String        @id @default(cuid())
+  matrixId        String
+  matrix          PricingMatrix @relation(fields: [matrixId], references: [id])
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id])
+  uomId           String
+  minQty          Float         @default(1)
+  maxQty          Float?
+  price           Float
+  discountPct     Float         @default(0)
+
+  @@map("pricing_matrix_items")
+}
+
+model SalesOrder {
+  id              String     @id @default(cuid())
+  companyId       String
+  company         Company    @relation(fields: [companyId], references: [id])
+  customerId      String
+  customer        Customer   @relation(fields: [customerId], references: [id])
+  soNo            String     @unique
+  orderDate       DateTime   @default(now())
+  requiredDate    DateTime?
+  status          SOStatus   @default(DRAFT)
+  channel         String     @default("MANUAL") // MANUAL, PORTAL, SFA, B2B
+  warehouseId     String?
+  subtotal        Float      @default(0)
+  discountAmount  Float      @default(0)
+  taxAmount       Float      @default(0)
+  totalAmount     Float      @default(0)
+  notes           String?
+  createdById     String
+  createdBy       User       @relation("SOCreator", fields: [createdById], references: [id])
+  confirmedAt     DateTime?
+  createdAt       DateTime   @default(now())
+
+  items           SalesOrderItem[]
+  deliveryOrders  DeliveryOrder[]
+  invoices        Invoice[]
+
+  @@index([status])
+  @@index([orderDate])
+  @@map("sales_orders")
+}
+
+model SalesOrderItem {
+  id              String     @id @default(cuid())
+  soId            String
+  so              SalesOrder @relation(fields: [soId], references: [id])
+  productId       String
+  product         Product    @relation(fields: [productId], references: [id])
+  quantity        Float
+  uomId           String
+  unitPrice       Float
+  discountPct     Float      @default(0)
+  taxPct          Float      @default(11)
+  lineTotal       Float
+  deliveredQty    Float      @default(0)
+  notes           String?
+  promotionId     String?
+
+  @@map("sales_order_items")
+}
+
+// ============================================================
+// PILAR 2C: PROMOTION & LOYALTY
+// ============================================================
+
+model Promotion {
+  id              String        @id @default(cuid())
+  companyId       String
+  company         Company       @relation(fields: [companyId], references: [id])
+  code            String        @unique
+  name            String
+  type            PromotionType
+  validFrom       DateTime
+  validTo         DateTime?
+  minOrderAmount  Float?
+  minQty          Float?
+  maxUsageCount   Int?
+  usageCount      Int           @default(0)
+  isActive        Boolean       @default(true)
+  description     String?
+  createdAt       DateTime      @default(now())
+
+  items           PromotionItem[]
+  rewards         PromotionReward[]
+
+  @@map("promotions")
+}
+
+model PromotionItem {
+  id            String    @id @default(cuid())
+  promotionId   String
+  promotion     Promotion @relation(fields: [promotionId], references: [id])
+  productId     String?
+  product       Product?  @relation(fields: [productId], references: [id])
+  categoryId    String?   // Berlaku untuk seluruh kategori
+  minQty        Float     @default(1)
+
+  @@map("promotion_items")
+}
+
+model PromotionReward {
+  id              String    @id @default(cuid())
+  promotionId     String
+  promotion       Promotion @relation(fields: [promotionId], references: [id])
+  rewardType      String    // DISCOUNT_PCT, DISCOUNT_AMOUNT, FREE_PRODUCT
+  discountPct     Float?
+  discountAmount  Float?
+  freeProductId   String?
+  freeQty         Float?
+
+  @@map("promotion_rewards")
+}
+
+model LoyaltyProgram {
+  id              String    @id @default(cuid())
+  name            String
+  pointPerAmount  Float     // e.g. 1 poin per Rp 10.000
+  validFrom       DateTime
+  validTo         DateTime?
+  isActive        Boolean   @default(true)
+
+  accounts        LoyaltyAccount[]
+
+  @@map("loyalty_programs")
+}
+
+model LoyaltyAccount {
+  id              String         @id @default(cuid())
+  customerId      String
+  customer        Customer       @relation(fields: [customerId], references: [id])
+  programId       String
+  program         LoyaltyProgram @relation(fields: [programId], references: [id])
+  totalPoints     Float          @default(0)
+  usedPoints      Float          @default(0)
+  tierLevel       String         @default("BRONZE") // BRONZE, SILVER, GOLD, PLATINUM
+
+  @@unique([customerId, programId])
+  @@map("loyalty_accounts")
+}
+
+// ============================================================
+// PILAR 3: COLLABORATION PORTALS
+// ============================================================
+
+// Supplier Portal
+model SupplierPortalUser {
+  id          String   @id @default(cuid())
+  vendorId    String   @unique
+  vendor      Vendor   @relation(fields: [vendorId], references: [id])
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@map("supplier_portal_users")
+}
+
+model VMIConfig {
+  id              String  @id @default(cuid())
+  vendorId        String
+  vendor          Vendor  @relation(fields: [vendorId], references: [id])
+  warehouseId     String
+  productId       String
+  minStock        Float
+  maxStock        Float
+  isActive        Boolean @default(true)
+
+  @@unique([vendorId, warehouseId, productId])
+  @@map("vmi_configs")
+}
+
+model AdvancedShippingNotice {
+  id              String        @id @default(cuid())
+  vendorId        String
+  vendor          Vendor        @relation(fields: [vendorId], references: [id])
+  poId            String?
+  po              PurchaseOrder? @relation(fields: [poId], references: [id])
+  asnNo           String        @unique
+  shippingDate    DateTime
+  estimatedArrival DateTime?
+  vehicleNo       String?
+  driverName      String?
+  totalPackages   Int?
+  totalWeightKg   Float?
+  status          String        @default("SENT") // SENT, RECEIVED
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  items           ASNItem[]
+
+  @@map("advanced_shipping_notices")
+}
+
+model ASNItem {
+  id              String                @id @default(cuid())
+  asnId           String
+  asn             AdvancedShippingNotice @relation(fields: [asnId], references: [id])
+  productId       String
+  product         Product               @relation(fields: [productId], references: [id])
+  batchNumber     String?
+  expiryDate      DateTime?
+  quantity        Float
+  uomId           String
+
+  @@map("asn_items")
+}
+
+// B2B Customer Portal
+model CustomerPortalUser {
+  id          String   @id @default(cuid())
+  customerId  String   @unique
+  customer    Customer @relation(fields: [customerId], references: [id])
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@map("customer_portal_users")
+}
+
+model ContractPricing {
+  id              String    @id @default(cuid())
+  customerId      String
+  customer        Customer  @relation(fields: [customerId], references: [id])
+  contractNo      String    @unique
+  validFrom       DateTime
+  validTo         DateTime?
+  isActive        Boolean   @default(true)
+  notes           String?
+  createdAt       DateTime  @default(now())
+
+  items           ContractPricingItem[]
+
+  @@map("contract_pricings")
+}
+
+model ContractPricingItem {
+  id              String          @id @default(cuid())
+  contractId      String
+  contract        ContractPricing @relation(fields: [contractId], references: [id])
+  productId       String
+  product         Product         @relation(fields: [productId], references: [id])
+  uomId           String
+  contractPrice   Float
+  maxQtyPerOrder  Float?
+
+  @@map("contract_pricing_items")
+}
+
+// ============================================================
+// PILAR 4A: DEMAND FORECASTING & INVENTORY PLANNING
+// ============================================================
+
+model DemandForecast {
+  id              String         @id @default(cuid())
+  companyId       String
+  company         Company        @relation(fields: [companyId], references: [id])
+  productId       String
+  product         Product        @relation(fields: [productId], references: [id])
+  warehouseId     String
+  method          ForecastMethod @default(MOVING_AVERAGE)
+  forecastPeriod  String         // "2025-07", "2025-08"
+  forecastQty     Float
+  actualQty       Float?
+  accuracy        Float?         // % akurasi setelah periode selesai
+  generatedAt     DateTime       @default(now())
+  notes           String?
+
+  @@unique([companyId, productId, warehouseId, forecastPeriod])
+  @@map("demand_forecasts")
+}
+
+model SlowMovingReport {
+  id              String   @id @default(cuid())
+  warehouseId     String
+  productId       String
+  lastMovementDate DateTime?
+  currentStock    Float
+  daysNoMovement  Int
+  suggestedAction String   // INTER_BRANCH_TRANSFER, PROMOTION, WRITE_OFF
+  reportDate      DateTime @default(now())
+
+  @@map("slow_moving_reports")
+}
+
+model ProductLifecycle {
+  id              String    @id @default(cuid())
+  productId       String
+  product         Product   @relation(fields: [productId], references: [id])
+  stage           String    // INTRODUCTION, GROWTH, MATURITY, DECLINE, PHASE_OUT
+  effectiveDate   DateTime
+  notes           String?
+  createdAt       DateTime  @default(now())
+
+  @@map("product_lifecycles")
+}
+
+// ============================================================
+// PILAR 4B: REVERSE LOGISTICS (RETUR)
+// ============================================================
+
+model ReturnOrder {
+  id              String       @id @default(cuid())
+  returnNo        String       @unique
+  customerId      String?
+  customer        Customer?    @relation(fields: [customerId], references: [id])
+  vendorId        String?
+  soId            String?
+  poId            String?
+  returnType      String       // CUSTOMER_TO_BRANCH, BRANCH_TO_VENDOR
+  reason          String
+  status          ReturnStatus @default(DRAFT)
+  totalAmount     Float?
+  createdById     String
+  createdBy       User         @relation(fields: [createdById], references: [id])
+  approvedAt      DateTime?
+  receivedAt      DateTime?
+  createdAt       DateTime     @default(now())
+
+  items           ReturnOrderItem[]
+  qcResults       QCGate[]
+
+  @@map("return_orders")
+}
+
+model ReturnOrderItem {
+  id              String      @id @default(cuid())
+  returnOrderId   String
+  returnOrder     ReturnOrder @relation(fields: [returnOrderId], references: [id])
+  productId       String
+  product         Product     @relation(fields: [productId], references: [id])
+  batchId         String?
+  batch           Batch?      @relation(fields: [batchId], references: [id])
+  quantity        Float
+  uomId           String
+  reason          String?
+  unitPrice       Float?
+
+  qcResult        QCItemResult?
+
+  @@map("return_order_items")
+}
+
+model QCGate {
+  id              String      @id @default(cuid())
+  returnOrderId   String
+  returnOrder     ReturnOrder @relation(fields: [returnOrderId], references: [id])
+  inspectedAt     DateTime    @default(now())
+  inspectedBy     String
+  overallStatus   QCStatus    @default(PENDING)
+  notes           String?
+
+  itemResults     QCItemResult[]
+
+  @@map("qc_gates")
+}
+
+model QCItemResult {
+  id              String           @id @default(cuid())
+  qcGateId        String
+  qcGate          QCGate           @relation(fields: [qcGateId], references: [id])
+  returnItemId    String           @unique
+  returnItem      ReturnOrderItem  @relation(fields: [returnItemId], references: [id])
+  quantity        Float
+  status          QCStatus         @default(PENDING)
+  disposition     QCDisposition?
+  notes           String?
+
+  @@map("qc_item_results")
+}
+
+// ============================================================
+// PILAR 5A: FINANCE & ACCOUNTING
+// ============================================================
+
+model ChartOfAccount {
+  id              String   @id @default(cuid())
+  companyId       String
+  code            String
+  name            String
+  accountType     String   // ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE
+  parentId        String?
+  parent          ChartOfAccount?  @relation("COATree", fields: [parentId], references: [id])
+  children        ChartOfAccount[] @relation("COATree")
+  isActive        Boolean  @default(true)
+  isSystem        Boolean  @default(false)
+  normalBalance   String   @default("DEBIT") // DEBIT or CREDIT
+  description     String?
+
+  journalLines    JournalEntryLine[]
+
+  @@unique([companyId, code])
+  @@map("chart_of_accounts")
+}
+
+model JournalEntry {
+  id              String       @id @default(cuid())
+  companyId       String
+  company         Company      @relation(fields: [companyId], references: [id])
+  journalNo       String       @unique
+  type            JournalType
+  referenceType   String?      // "PO", "SO", "PAYMENT"
+  referenceId     String?
+  transactionDate DateTime
+  description     String
+  totalDebit      Float
+  totalCredit     Float
+  isPosted        Boolean      @default(false)
+  postedAt        DateTime?
+  createdById     String
+  createdBy       User         @relation(fields: [createdById], references: [id])
+  createdAt       DateTime     @default(now())
+
+  lines           JournalEntryLine[]
+
+  @@index([transactionDate])
+  @@index([isPosted])
+  @@map("journal_entries")
+}
+
+model JournalEntryLine {
+  id              String         @id @default(cuid())
+  journalId       String
+  journal         JournalEntry   @relation(fields: [journalId], references: [id])
+  coaId           String
+  coa             ChartOfAccount @relation(fields: [coaId], references: [id])
+  description     String?
+  debitAmount     Float          @default(0)
+  creditAmount    Float          @default(0)
+
+  @@map("journal_entry_lines")
+}
+
+model Invoice {
+  id              String        @id @default(cuid())
+  companyId       String
+  company         Company       @relation(fields: [companyId], references: [id])
+  customerId      String
+  customer        Customer      @relation(fields: [customerId], references: [id])
+  soId            String?
+  so              SalesOrder?   @relation(fields: [soId], references: [id])
+  invoiceNo       String        @unique
+  invoiceDate     DateTime      @default(now())
+  dueDate         DateTime
+  subtotal        Float
+  taxAmount       Float         @default(0)
+  totalAmount     Float
+  paidAmount      Float         @default(0)
+  status          InvoiceStatus @default(DRAFT)
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  payments        Payment[]
+
+  @@index([dueDate])
+  @@index([status])
+  @@map("invoices")
+}
+
+model Payment {
+  id              String      @id @default(cuid())
+  invoiceId       String
+  invoice         Invoice     @relation(fields: [invoiceId], references: [id])
+  paymentDate     DateTime    @default(now())
+  amount          Float
+  type            PaymentType @default(TRANSFER)
+  referenceNo     String?     // Nomor transfer/cek/giro
+  notes           String?
+  createdAt       DateTime    @default(now())
+
+  @@map("payments")
+}
+
+// AR Aging - Umur piutang
+model ARAging {
+  id              String   @id @default(cuid())
+  companyId       String
+  customerId      String
+  invoiceId       String
+  invoiceNo       String
+  invoiceDate     DateTime
+  dueDate         DateTime
+  totalAmount     Float
+  paidAmount      Float
+  outstandingAmount Float
+  daysOverdue     Int
+  agingBucket     String   // "CURRENT", "1-30", "31-60", "61-90", "91+"
+  reportDate      DateTime @default(now())
+
+  @@map("ar_agings")
+}
+
+// ============================================================
+// PILAR 5B: ASSET MANAGEMENT
+// ============================================================
+
+model Asset {
+  id              String      @id @default(cuid())
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id])
+  assetNo         String      @unique
+  name            String
+  category        String      // VEHICLE, FORKLIFT, SCANNER, COMPUTER
+  brand           String?
+  model           String?
+  serialNo        String?
+  purchaseDate    DateTime?
+  purchasePrice   Float?
+  currentValue    Float?
+  location        String?
+  status          AssetStatus @default(ACTIVE)
+  warehouseId     String?
+  notes           String?
+  createdAt       DateTime    @default(now())
+
+  maintenanceSchedules MaintenanceSchedule[]
+
+  @@map("assets")
+}
+
+model MaintenanceSchedule {
+  id              String            @id @default(cuid())
+  assetId         String
+  asset           Asset             @relation(fields: [assetId], references: [id])
+  vehicleId       String?
+  vehicle         Vehicle?          @relation(fields: [vehicleId], references: [id])
+  type            MaintenanceType   @default(PREVENTIVE)
+  scheduledDate   DateTime
+  completedDate   DateTime?
+  status          MaintenanceStatus @default(SCHEDULED)
+  description     String
+  estimatedCost   Float?
+  actualCost      Float?
+  performedBy     String?
+  notes           String?
+  nextDueDate     DateTime?
+  createdAt       DateTime          @default(now())
+
+  @@map("maintenance_schedules")
+}
+
+// ============================================================
+// AUDIT & SYSTEM
+// ============================================================
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  action        String   // CREATE, UPDATE, DELETE, LOGIN, APPROVE
+  module        String
+  recordId      String?
+  oldValue      Json?
+  newValue      Json?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([module])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model SystemConfig {
+  id          String   @id @default(cuid())
+  companyId   String?
+  key         String
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, key])
+  @@map("system_configs")
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  message     String
+  type        String   // INFO, WARNING, ERROR, SUCCESS
+  module      String?
+  referenceId String?
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
